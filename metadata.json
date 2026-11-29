@@ -1,0 +1,6 @@
+{
+  "name": "Bistro Ledger — Restaurant Order Management System",
+  "description": "Database-driven restaurant operations platform managing menus, customer records, dine-in and takeout orders, itemized billing, payments, and table reservations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
