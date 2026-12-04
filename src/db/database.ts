@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import initSqlJs from 'sql.js';
 import type { Database, SqlValue } from 'sql.js';
+import { syncSqliteSnapshotToMySql } from './mysqlMirror.ts';
 import type {
   Customer,
   DailyCalendarDay,
@@ -27,7 +28,7 @@ const TAX_RATE = 0.08;
 let dbInstance: Database | null = null;
 let initPromise: Promise<Database> | null = null;
 
-function persistDatabase(db: Database): void {
+export function saveSqliteFile(db: Database): void {
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
   }
@@ -35,6 +36,18 @@ function persistDatabase(db: Database): void {
   const tempPath = `${DB_FILE}.tmp`;
   fs.writeFileSync(tempPath, Buffer.from(binary));
   fs.renameSync(tempPath, DB_FILE);
+}
+
+async function persistDatabase(db: Database): Promise<void> {
+  saveSqliteFile(db);
+
+  // When MySQL mirroring is enabled, keep Workbench in sync with every app write.
+  const tables = ['customers', 'menu_items', 'dining_tables', 'table_reservations', 'orders', 'order_items', 'payments'];
+  const snapshot: Record<string, Array<Record<string, unknown>>> = {};
+  for (const table of tables) {
+    snapshot[table] = queryAll<Record<string, unknown>>(db, `SELECT * FROM ${table}`);
+  }
+  await syncSqliteSnapshotToMySql(snapshot);
 }
 
 function queryAll<T>(db: Database, sql: string, params: SqlValue[] = []): T[] {
@@ -630,7 +643,7 @@ export async function getDb(): Promise<Database> {
       createSchema(db);
       seedInitialData(db);
       ensureActiveQueueSeeded(db);
-      persistDatabase(db);
+      await persistDatabase(db);
       dbInstance = db;
       return db;
     })();
@@ -696,7 +709,7 @@ export async function createMenuItem(input: {
       (input.image_url ?? '').trim(),
     ]
   );
-  persistDatabase(db);
+  await persistDatabase(db);
   const items = await listMenuItems();
   const created = items.find((i) => i.item_id === id);
   if (!created) throw new Error('Failed to load created menu item');
@@ -759,7 +772,7 @@ export async function updateMenuItem(
   if (fields.length > 0) {
     params.push(itemId);
     db.run(`UPDATE menu_items SET ${fields.join(', ')} WHERE item_id = ?`, params);
-    persistDatabase(db);
+    await persistDatabase(db);
   }
 
   const items = await listMenuItems();
@@ -780,7 +793,7 @@ export async function deleteMenuItem(itemId: number): Promise<{ deleted: boolean
     };
   }
   db.run('DELETE FROM menu_items WHERE item_id = ?', [itemId]);
-  persistDatabase(db);
+  await persistDatabase(db);
   return { deleted: true };
 }
 
@@ -849,7 +862,7 @@ export async function createCustomer(input: {
       (input.notes ?? '').trim(),
     ]
   );
-  persistDatabase(db);
+  await persistDatabase(db);
   const all = await listCustomers();
   const found = all.find((c) => c.customer_id === id);
   if (!found) throw new Error('Failed to load created customer');
@@ -909,7 +922,7 @@ export async function updateCustomer(
   if (fields.length > 0) {
     params.push(customerId);
     db.run(`UPDATE customers SET ${fields.join(', ')} WHERE customer_id = ?`, params);
-    persistDatabase(db);
+    await persistDatabase(db);
   }
   const all = await listCustomers();
   return all.find((c) => c.customer_id === customerId) ?? null;
@@ -924,7 +937,7 @@ export async function deleteCustomer(customerId: number): Promise<boolean> {
   );
   if (!existing) return false;
   db.run('DELETE FROM customers WHERE customer_id = ?', [customerId]);
-  persistDatabase(db);
+  await persistDatabase(db);
   return true;
 }
 
@@ -962,7 +975,7 @@ export async function updateTableStatus(tableId: number, status: TableStatus): P
   const existing = queryOne<{ table_id: number }>(db, 'SELECT table_id FROM dining_tables WHERE table_id = ?', [tableId]);
   if (!existing) return null;
   db.run('UPDATE dining_tables SET status = ? WHERE table_id = ?', [status, tableId]);
-  persistDatabase(db);
+  await persistDatabase(db);
   const all = await listTables();
   return all.find((t) => t.table_id === tableId) ?? null;
 }
@@ -1070,7 +1083,7 @@ export async function createReservation(input: {
     throw err;
   }
 
-  persistDatabase(db);
+  await persistDatabase(db);
   const all = await listReservations();
   const created = all.find((r) => r.reservation_id === newId);
   if (!created) throw new Error('Failed to load created reservation');
@@ -1110,7 +1123,7 @@ export async function updateReservationStatus(
     throw err;
   }
 
-  persistDatabase(db);
+  await persistDatabase(db);
   const all = await listReservations();
   return all.find((r) => r.reservation_id === reservationId) ?? null;
 }
@@ -1267,8 +1280,27 @@ export async function createOrder(input: {
   const taxAmount = Number((taxableBase * TAX_RATE).toFixed(2));
   const totalAmount = Number((taxableBase + taxAmount).toFixed(2));
 
+  const existingOrderNumbers = queryAll<{ order_number: string }>(
+    db,
+    `SELECT order_number FROM orders WHERE order_number LIKE 'ORD-%'`
+  );
+  let maxOrderNum = 1000;
+  const usedOrderNumbers = new Set<string>();
+  for (const row of existingOrderNumbers) {
+    usedOrderNumbers.add(row.order_number);
+    const match = /^ORD-(\d+)$/.exec(row.order_number);
+    if (match) {
+      const parsed = Number(match[1]);
+      if (Number.isFinite(parsed) && parsed > maxOrderNum) {
+        maxOrderNum = parsed;
+      }
+    }
+  }
   const maxRow = queryOne<{ max_id: number }>(db, 'SELECT COALESCE(MAX(order_id), 0) AS max_id FROM orders');
-  const nextNumber = 1000 + Number(maxRow?.max_id ?? 0) + 1;
+  let nextNumber = Math.max(maxOrderNum + 1, 1000 + Number(maxRow?.max_id ?? 0) + 1);
+  while (usedOrderNumbers.has(`ORD-${nextNumber}`)) {
+    nextNumber += 1;
+  }
   const orderNumber = `ORD-${nextNumber}`;
 
   const effectiveTableId = input.order_type === 'Dine-In' ? input.table_id : null;
@@ -1311,7 +1343,7 @@ export async function createOrder(input: {
     throw err;
   }
 
-  persistDatabase(db);
+  await persistDatabase(db);
   const orders = await listOrders();
   const created = orders.find((o) => o.order_id === orderId);
   if (!created) throw new Error('Failed to load created order');
@@ -1352,7 +1384,7 @@ export async function updateOrderStatus(orderId: number, status: OrderStatus): P
     throw err;
   }
 
-  persistDatabase(db);
+  await persistDatabase(db);
   const orders = await listOrders();
   return orders.find((o) => o.order_id === orderId) ?? null;
 }
@@ -1447,7 +1479,7 @@ export async function recordPayment(input: {
     throw err;
   }
 
-  persistDatabase(db);
+  await persistDatabase(db);
   const all = await listPayments();
   const created = all.find((p) => p.payment_id === paymentId);
   if (!created) throw new Error('Failed to load created payment');

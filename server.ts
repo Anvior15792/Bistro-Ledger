@@ -24,6 +24,7 @@ import {
   updateReservationStatus,
   updateTableStatus,
 } from './src/db/database.ts';
+import { registerAiRoutes } from './src/routes/aiRoutes.ts';
 import type {
   DietaryTag,
   LoyaltyTier,
@@ -553,6 +554,9 @@ async function startServer(): Promise<void> {
       res.status(500).json({ error: 'Unable to record payment.' });
     }
   });
+
+  // Additive Bistro AI routes (secured internal snapshot + AI Command Center integration)
+  registerAiRoutes(app);
 
   // Vite dev middleware vs static production serving
   const isProd = process.env.NODE_ENV === 'production';

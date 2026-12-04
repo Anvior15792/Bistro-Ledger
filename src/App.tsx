@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Bot,
   CalendarClock,
   CalendarDays,
   CreditCard,
@@ -13,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { motion } from 'motion/react';
+import { AICommandCenterView } from './components/AICommandCenterView.tsx';
 import { CustomersView } from './components/CustomersView.tsx';
 import { DailyReportView } from './components/DailyReportView.tsx';
 import { MenuView } from './components/MenuView.tsx';
@@ -39,7 +41,7 @@ import type {
   TableStatus,
 } from './types/restaurant.ts';
 
-type NavTab = 'overview' | 'orders' | 'menu' | 'tables' | 'customers' | 'payments' | 'reports';
+type NavTab = 'overview' | 'orders' | 'menu' | 'tables' | 'customers' | 'payments' | 'reports' | 'ai';
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -49,6 +51,7 @@ const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof LayoutDashboard
   { id: 'customers', label: 'Customers', icon: Users },
   { id: 'payments', label: 'Payments & Billing', icon: CreditCard },
   { id: 'reports', label: 'Daily Income & Profit', icon: CalendarDays },
+  { id: 'ai', label: 'AI Command Center', icon: Bot },
 ];
 
 function getTodayLocalDate(): string {
@@ -566,6 +569,14 @@ export default function App() {
                 loading={dailyReportLoading}
                 orders={orders}
                 onViewReceipt={(ord) => setReceiptOrder(ord)}
+              />
+            )}
+
+            {activeTab === 'ai' && (
+              <AICommandCenterView
+                customers={customers}
+                onRefreshRestaurant={refreshAll}
+                onNotify={notify}
               />
             )}
           </motion.div>
