@@ -192,6 +192,10 @@ class MySQLDatabase:
                         """,
                         seed_ingredients,
                     )
+
+                cur.execute("SELECT COUNT(*) AS cnt FROM menu_item_ingredients")
+                mii_cnt = int((cur.fetchone() or {}).get("cnt", 0))
+                if mii_cnt == 0:
                     # Link ingredients to menu_items by name matching where available
                     cur.execute("SELECT item_id, name FROM menu_items")
                     menu_rows = cur.fetchall()
