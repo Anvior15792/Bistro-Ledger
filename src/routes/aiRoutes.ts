@@ -1,4 +1,5 @@
 import type { Express, NextFunction, Request, Response } from 'express';
+import { Readable } from 'node:stream';
 import {
   approveAndExecuteAiAction,
   getOperationalSnapshotForAi,
@@ -10,6 +11,7 @@ import {
 } from '../db/aiRepository.ts';
 
 const PYTHON_AI_BASE_URL = (process.env.BISTRO_AI_URL || 'http://127.0.0.1:8001').replace(/\/$/, '');
+const NEMOTRON_AGENT_BASE_URL = (process.env.NEMOTRON_AGENT_URL || 'http://127.0.0.1:8002').replace(/\/$/, '');
 const INTERNAL_KEY = process.env.BISTRO_AI_INTERNAL_KEY || 'bistro-ai-internal-dev-key';
 
 function requireInternalKey(req: Request, res: Response, next: NextFunction) {
@@ -196,6 +198,121 @@ export function registerAiRoutes(app: Express): void {
       }
       console.error('Failed to reject AI action:', err);
       res.status(500).json({ error: 'Unable to reject AI action.' });
+    }
+  });
+
+  // ============================================================================
+  // NVIDIA Nemotron 3.5 Super VL AI Agent Proxy Routes (Port 8002)
+  // ============================================================================
+
+  app.get('/api/nemotron/health', async (req, res) => {
+    const verifyNvidia = req.query.verify_nvidia === 'true' ? '?verify_nvidia=true' : '';
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 12000);
+      const pyResp = await fetch(`${NEMOTRON_AGENT_BASE_URL}/health${verifyNvidia}`, {
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      const body = await pyResp.json();
+      res.status(pyResp.status).json({ agent_online: true, ...body });
+    } catch {
+      res.status(200).json({
+        agent_online: false,
+        status: 'offline',
+        service: 'bistro-nemotron-agent',
+        agent_url: NEMOTRON_AGENT_BASE_URL,
+        nvidia: { configured: false, model: 'nvidia/nemotron-3.5-super-vl-120b-a12b' },
+        mysql: { connected: false, error: 'Nemotron AI Agent backend is not running.' },
+      });
+    }
+  });
+
+  app.get('/api/nemotron/health/db', async (_req, res) => {
+    try {
+      const pyResp = await fetch(`${NEMOTRON_AGENT_BASE_URL}/health/db`);
+      const text = await pyResp.text();
+      res.status(pyResp.status).type('application/json').send(text);
+    } catch {
+      res.status(503).json({
+        connected: false,
+        error: `Nemotron AI Agent backend is unreachable at ${NEMOTRON_AGENT_BASE_URL}.`,
+      });
+    }
+  });
+
+  app.get('/api/nemotron/state', async (req, res) => {
+    const sessionId = typeof req.query.session_id === 'string' ? req.query.session_id : 'default';
+    try {
+      const pyResp = await fetch(
+        `${NEMOTRON_AGENT_BASE_URL}/api/nemotron/state?session_id=${encodeURIComponent(sessionId)}`
+      );
+      const body = await pyResp.json();
+      res.status(pyResp.status).json(body);
+    } catch {
+      res.status(503).json({
+        error: `Bistro Nemotron AI Agent is unreachable at ${NEMOTRON_AGENT_BASE_URL}. Start it with: cd ai-agent && python main.py`,
+      });
+    }
+  });
+
+  app.post('/api/nemotron/chat', async (req, res) => {
+    try {
+      const pyResp = await fetch(`${NEMOTRON_AGENT_BASE_URL}/api/nemotron/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(req.body ?? {}),
+      });
+      const text = await pyResp.text();
+      res.status(pyResp.status).type('application/json').send(text);
+    } catch {
+      res.status(503).json({
+        error: `Bistro Nemotron AI Agent is unreachable at ${NEMOTRON_AGENT_BASE_URL}. Start it with: cd ai-agent && python main.py`,
+      });
+    }
+  });
+
+  app.post('/api/nemotron/chat/stream', async (req, res) => {
+    try {
+      const pyResp = await fetch(`${NEMOTRON_AGENT_BASE_URL}/api/nemotron/chat/stream`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(req.body ?? {}),
+      });
+
+      if (!pyResp.ok || !pyResp.body) {
+        const text = await pyResp.text();
+        return res.status(pyResp.status || 502).json({ error: text || 'Streaming failed.' });
+      }
+
+      res.setHeader('Content-Type', 'text/event-stream');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Connection', 'keep-alive');
+      res.flushHeaders?.();
+
+      const nodeStream = Readable.fromWeb(pyResp.body as Parameters<typeof Readable.fromWeb>[0]);
+      nodeStream.on('error', () => res.end());
+      nodeStream.pipe(res);
+    } catch {
+      res.status(503).json({
+        error: `Bistro Nemotron AI Agent is unreachable at ${NEMOTRON_AGENT_BASE_URL}. Start it with: cd ai-agent && python main.py`,
+      });
+    }
+  });
+
+  app.post('/api/nemotron/confirm', async (req, res) => {
+    try {
+      const pyResp = await fetch(`${NEMOTRON_AGENT_BASE_URL}/api/nemotron/confirm`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(req.body ?? {}),
+      });
+      const text = await pyResp.text();
+      res.status(pyResp.status).type('application/json').send(text);
+    } catch {
+      res.status(503).json({
+        error: `Bistro Nemotron AI Agent is unreachable at ${NEMOTRON_AGENT_BASE_URL}.`,
+      });
     }
   });
 }

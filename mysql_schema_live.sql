@@ -115,3 +115,28 @@ CREATE TABLE payments (
     REFERENCES orders(order_id) ON DELETE CASCADE ON UPDATE CASCADE,
   INDEX idx_payments_paid_at (paid_at)
 );
+
+-- 8. Ingredients Inventory (Additive for Bistro AI Inventory Intelligence)
+CREATE TABLE IF NOT EXISTS ingredients (
+  ingredient_id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(120) NOT NULL UNIQUE,
+  unit VARCHAR(32) NOT NULL DEFAULT 'kg',
+  quantity_available DECIMAL(10, 2) NOT NULL DEFAULT 0.00 CHECK (quantity_available >= 0),
+  reorder_level DECIMAL(10, 2) NOT NULL DEFAULT 5.00 CHECK (reorder_level >= 0),
+  recommended_restock_qty DECIMAL(10, 2) NOT NULL DEFAULT 15.00 CHECK (recommended_restock_qty >= 0),
+  supplier_name VARCHAR(120) NULL,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+-- 9. Menu Item <-> Ingredient Mapping
+CREATE TABLE IF NOT EXISTS menu_item_ingredients (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  item_id INT NOT NULL,
+  ingredient_id INT NOT NULL,
+  qty_per_serving DECIMAL(10, 2) NOT NULL DEFAULT 0.25,
+  UNIQUE KEY uq_item_ingredient (item_id, ingredient_id),
+  CONSTRAINT fk_mii_menu FOREIGN KEY (item_id)
+    REFERENCES menu_items(item_id) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT fk_mii_ingredient FOREIGN KEY (ingredient_id)
+    REFERENCES ingredients(ingredient_id) ON DELETE CASCADE ON UPDATE CASCADE
+);

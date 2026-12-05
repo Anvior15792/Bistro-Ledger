@@ -9,12 +9,14 @@ import {
   Menu,
   Plus,
   Receipt,
+  Sparkles,
   Users,
   UtensilsCrossed,
   X,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { AICommandCenterView } from './components/AICommandCenterView.tsx';
+import { BistroAssistantView } from './components/BistroAssistantView.tsx';
 import { CustomersView } from './components/CustomersView.tsx';
 import { DailyReportView } from './components/DailyReportView.tsx';
 import { MenuView } from './components/MenuView.tsx';
@@ -41,7 +43,7 @@ import type {
   TableStatus,
 } from './types/restaurant.ts';
 
-type NavTab = 'overview' | 'orders' | 'menu' | 'tables' | 'customers' | 'payments' | 'reports' | 'ai';
+type NavTab = 'overview' | 'orders' | 'menu' | 'tables' | 'customers' | 'payments' | 'reports' | 'ai' | 'nemotron';
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -52,6 +54,7 @@ const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof LayoutDashboard
   { id: 'payments', label: 'Payments & Billing', icon: CreditCard },
   { id: 'reports', label: 'Daily Income & Profit', icon: CalendarDays },
   { id: 'ai', label: 'AI Command Center', icon: Bot },
+  { id: 'nemotron', label: 'Bistro AI Assistant', icon: Sparkles },
 ];
 
 function getTodayLocalDate(): string {
@@ -575,6 +578,13 @@ export default function App() {
             {activeTab === 'ai' && (
               <AICommandCenterView
                 customers={customers}
+                onRefreshRestaurant={refreshAll}
+                onNotify={notify}
+              />
+            )}
+
+            {activeTab === 'nemotron' && (
+              <BistroAssistantView
                 onRefreshRestaurant={refreshAll}
                 onNotify={notify}
               />
